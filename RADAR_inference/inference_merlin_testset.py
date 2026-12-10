@@ -20,6 +20,7 @@ from copy import deepcopy
 import torch.distributed as dist
 from dynamic_network_architectures.med import XBertEncoder, XBertLMHeadDecoder
 from dynamic_network_architectures.vision_branch import VisionBranch
+from preprocess_utils import load_and_canonicalize_nifti
 from transformers import BertTokenizer
 
 
@@ -170,24 +171,13 @@ class DataFolder(Dataset):
         return len(self.img_paths)
 
     def __getitem__(self, index):
-        # load image
+        # load image and canonicalize to LAS before computing spacing and resizing
         image_path = self.img_paths[index]
         data = {"image": image_path}
-        res = transforms.LoadImaged(keys=["image"], image_only=False, ensure_channel_first=True)(data)
+        res, target_size, spacing = load_and_canonicalize_nifti(data, keys=["image"])
         image = res["image"]
-        
-        affine = res["image_meta_dict"]["affine"]
-        spacing = (
-            abs(affine[0, 0].item()),
-            abs(affine[1, 1].item()),
-            abs(affine[2, 2].item())
-        )
         _, h, w, d = image.shape
         orig_shape_hwd = (h, w, d)
-
-        ref_spacing = (1.0, 1.0, 5.0)
-        scale = [spacing[i] / ref_spacing[i] for i in range(3)]
-        target_size = [int(h * scale[1]), int(w * scale[0]), int(d * scale[2])]  # [H', W', D']
 
         trans = transforms.Compose(
             [
