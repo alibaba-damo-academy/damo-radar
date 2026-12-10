@@ -25,15 +25,19 @@ def fuse_mask(mask_path, root_dir):
 
         data = {"image": image_path}
         res = transforms.LoadImaged(keys=["image"], image_only=False, ensure_channel_first=True)(data)
+        res = transforms.Orientationd(keys=["image"], axcodes="LAS")(res)
         image = res["image"]
 
-        affine = res["image_meta_dict"]["affine"]
-        spacing = (abs(affine[0, 0].item()), abs(affine[1, 1].item()), abs(affine[2, 2].item()))
+        affine = getattr(image, "affine", None)
+        if affine is None:
+            affine = res["image_meta_dict"]["affine"]
+        affine_np = np.asarray(affine, dtype=np.float64)
+        spacing = tuple(float(np.linalg.norm(affine_np[:3, i])) for i in range(3))
         _, h, w, d = image.shape
 
         ref_spacing = (1.0, 1.0, 5.0)
         scale = [spacing[i] / ref_spacing[i] for i in range(3)]
-        target_size = [int(h * scale[1]), int(w * scale[0]), int(d * scale[2])]
+        target_size = [max(1, int(h * scale[0])), max(1, int(w * scale[1])), max(1, int(d * scale[2]))]
 
         trans = transforms.Compose(
             [
